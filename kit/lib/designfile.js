@@ -1,13 +1,15 @@
 // Our designs' files from Admin data, exactly as the theme's two Liquid views give them:
 //   designFile(handle, ctx): templates/product.cc-file.liquid (the FULL-SIZE design, team only on the website) ->
-//     the same object CCPrint.designFile returns: { url, dark, mono, ink, handle, title, kind }, or null with
-//     designFile.lastError 'no file' | 'failed' (as CCPrint.lastError).
+//     the same object CCPrint.designFile returns: { url, dark, b, bFor, mono, ink, handle, title, kind }, or null
+//     with designFile.lastError 'no file' | 'failed' (as CCPrint.lastError).
 //   designPreview(handle, ctx): templates/product.cc-design.liquid (the small preview the builders show) ->
-//     { handle, title, name, kind, mono, ink, file, dark, image } or null.
+//     { handle, title, name, kind, mono, ink, file, dark, b, b_for, image } or null.
+// b / bFor (theme v50, 17 Nov 2026): a design's second file, for the one shirt colour (Black or White) its plain file
+// does not suit: the product metafield custom.design_files, [{ colour, file, preview }], names in the shop's Files.
 // Liquid semantics mirrored (as in the old print job's lib/ccfile.mjs, unit tested on every branch): remove / strip /
 // plus with Ruby rules, blank?, default, {{ true }}. file_url -> the file on the shop's CDN (cdn.shopify.com, which
 // answers any page: Access-Control-Allow-Origin *).
-import { productByHandle, shopData, fileUrl } from './shop.js';
+import { productByHandle, shopData, fileUrl, seeUrl } from './shop.js';
 
 const RUBY_WS = /^[\t\n\v\f\r \0]+|[\t\n\v\f\r \0]+$/g;
 export const rubyStrip = (s) => String(s).replace(RUBY_WS, '');
@@ -81,6 +83,23 @@ function lookup(obj, group, key) {
   return typeof v === 'string' || typeof v === 'number' ? v : null;
 }
 
+// custom.design_files -> its first entry { colour, file, preview } when all three are there (the theme's own test:
+// cc_one.colour != blank and cc_one.file != blank and cc_one.preview != blank), else null
+export function secondFile(facts) {
+  let v = facts && facts.designFiles ? facts.designFiles.value : null;
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v);
+    } catch (e) {
+      v = null;
+    }
+  }
+  const one = Array.isArray(v) ? v[0] : null;
+  if (!one || typeof one !== 'object') return null;
+  const text = (x) => (typeof x === 'string' && !isBlank(x) ? rubyStrip(x) : '');
+  return text(one.colour) && text(one.file) && text(one.preview) ? { colour: text(one.colour), file: text(one.file), preview: text(one.preview) } : null;
+}
+
 // the cc-file view's JSON for one product (facts from shop.productByHandle, files = custom.cc_files)
 export function ccFileJson(facts, files, ctx) {
   if (!facts) return { status: 404 };
@@ -111,7 +130,15 @@ export function ccFileJson(facts, files, ctx) {
     if (metaValue(facts.designMono) === true) mono = true;
   }
   if (isBlank(file)) return { status: 200, json: { handle: facts.handle, error: 'no file' } };
-  return { status: 200, json: { handle: facts.handle, title: facts.title, kind, file, dark, mono, ink } };
+  // (v50) the second file: never for a one colour design (those are printed in the colour picked)
+  let b = '';
+  let bFor = '';
+  const second = mono ? null : secondFile(facts);
+  if (second) {
+    b = fileUrl(ctx, second.file);
+    bFor = second.colour;
+  }
+  return { status: 200, json: { handle: facts.handle, title: facts.title, kind, file, dark, b, b_for: bFor, mono, ink } };
 }
 
 // CCPrint.designFile from Admin data: { url, dark, mono, ink, handle, title, kind } | null (designFile.lastError says why)
@@ -143,7 +170,9 @@ export async function designFile(handle, ctx) {
     designFile.lastError = (j && j.error) || 'no file';
     return null;
   }
-  return { url: j.file, dark: j.dark || '', mono: !!j.mono, ink: j.ink || '', handle: j.handle || handle, title: j.title || '', kind: j.kind || '' };
+  // (b only with the colour it is for, as the theme's CCPrint.designFile gives it)
+  const hasB = !!(j.b && j.b_for);
+  return { url: j.file, dark: j.dark || '', b: hasB ? j.b : '', bFor: hasB ? String(j.b_for) : '', mono: !!j.mono, ink: j.ink || '', handle: j.handle || handle, title: j.title || '', kind: j.kind || '' };
 }
 designFile.lastError = '';
 
@@ -177,6 +206,7 @@ export async function designPreview(handle, ctx) {
     if (metaValue(facts.designMono) === true) mono = true;
   }
   const inkRaw = liquidDefault(metaValue(facts.designInk), '');
+  const second = mono ? null : secondFile(facts);
   return {
     handle: facts.handle,
     title: facts.title,
@@ -186,6 +216,31 @@ export async function designPreview(handle, ctx) {
     ink: typeof inkRaw === 'string' ? inkRaw : String(inkRaw),
     file,
     dark,
+    b: second ? fileUrl(ctx, second.preview) : '',
+    b_for: second ? second.colour : '',
     image: facts.image || '',
   };
+}
+
+// A design T-shirt bought from its own page (the plain product page: no builder, so no print link on the line): its
+// print file is the design's own file (the product's custom.design_file), and on the one shirt colour its second
+// file was made for (custom.design_files, Greg 17 Nov 2026), that file. -> { url, b: that colour | '' } | null.
+// The line is the Admin LineItem with product { templateSuffix designFile { reference } designFiles { value }
+// designMono { value } } and variant { selectedOptions }. The page shows the same file on the line's card
+// (the page's src/lib/designs.js ownDesign): the two must agree.
+export function ownDesignOf(line, ctx) {
+  const p = line && line.product;
+  if (!p || p.templateSuffix) return null;
+  const ref = p.designFile && p.designFile.reference;
+  const url = String((ref && ((ref.image && ref.image.url) || ref.url)) || '');
+  if (!url) return null;
+  const mono = !!p.designMono && (p.designMono.value === true || p.designMono.value === 'true');
+  const second = mono ? null : secondFile({ designFiles: p.designFiles });
+  const options = (line.variant && line.variant.selectedOptions) || [];
+  const colour = String((options.find((o) => o && /colou?r/i.test(o.name)) || {}).value || '').trim();
+  if (second && colour && second.colour.toLowerCase() === colour.toLowerCase()) {
+    if (ctx) seeUrl(ctx, url);
+    return { url: fileUrl(ctx, second.file), b: second.colour };
+  }
+  return { url, b: '' };
 }

@@ -24,6 +24,7 @@ export const PRODUCT_QUERY = `query KitProduct($handle: String!) {
     }
     designMono: metafield(namespace: "custom", key: "design_mono") { type value }
     designInk: metafield(namespace: "custom", key: "design_ink") { type value }
+    designFiles: metafield(namespace: "custom", key: "design_files") { type value }
     garment: metafield(namespace: "custom", key: "garment") { type value }
   }
 }`;
@@ -113,6 +114,7 @@ function norm(p) {
     designFile,
     designMono: meta(p.designMono),
     designInk: meta(p.designInk),
+    designFiles: meta(p.designFiles),
     garment: meta(p.garment),
   };
 }

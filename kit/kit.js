@@ -1,4 +1,6 @@
-/* KIT (v33, 15 Oct): print files, original downloads, mock-ups and zips for the Orders page, in the page itself.
+/* KIT (v35, 17 Nov: a print colour that is a pride-flag gradient, lib/gradient.js; v34, 17 Nov: a design's second
+   file, and a design T-shirt bought from its own page; v33, 15 Oct): print
+   files, original downloads, mock-ups and zips for the Orders page, in the page itself.
    An ES module for the browser (no build step, standard web APIs only: works in Firefox). CONTRACT C6.
 
    The same files the storefront's print page saves: the builders' own print code, copied verbatim from the theme's
@@ -27,6 +29,7 @@
    zipName('#16330') -> '16330.zip'; zipNameAll(date) -> 'Print files 15-10-2026.zip';
    entryName({ order, position, sku, what, filename }) -> '16330-2 Patch358 20x20.png'
    lineFiles(line, ctx, { order, position, originals }) -> { files: [{ blob, name, filename, source, key }], errors, skipped }
+   ownDesignOf(line, ctx) -> { url, b } | null: the print file of a design T-shirt bought from its own page
    needsPrintFile(job): false for a 10x10cm White patch (screen printed from stock; older lines still carry a link)
    zipOrders([{ order, lines }], ctx, { name, originals, onFile, maxBytes, onZip }) -> { file, files, errors, skipped, count }
    designFile(handle, ctx) / designPreview(handle, ctx): the cc-file / cc-design views from Admin data. */
@@ -35,7 +38,7 @@ import { fetchOriginal, plainPng } from './lib/original.js';
 import { mockup, SOURCES as MOCKUP_SOURCES } from './lib/mockup.js';
 import { zip, zipWriter, safeEntryName } from './lib/zip.js';
 import { zipName, zipNameAll, entryName } from './lib/names.js';
-import { designFile, designPreview, patchPad } from './lib/designfile.js';
+import { designFile, designPreview, ownDesignOf, patchPad, secondFile } from './lib/designfile.js';
 import { printLinksOf, uploadedPrintFilesOf, artworkOf, attrsOf } from './lib/lines.js';
 import { parsePrintLink, parseDlLink, isPrintLink, isDlLink, uploadName } from './lib/links.js';
 import { cdnBase, productByHandle, shopData } from './lib/shop.js';
@@ -47,7 +50,7 @@ import { SOURCE as TOTE } from './gen/tote.js';
 import { SOURCE as BADGE } from './gen/badge.js';
 import { ENGINE } from './gen/engine-info.js';
 
-export const VERSION = 'kit v33';
+export const VERSION = 'kit v35';
 // which theme sources (md5) the copied code came from, and the engine (tools/build.mjs writes them)
 export const SOURCES = { engine: ENGINE, pc: PC, op: OP, shirt: SHIRT, tee: TEE, tote: TOTE, badge: BADGE, mockups: MOCKUP_SOURCES };
 
@@ -85,6 +88,15 @@ export async function lineFiles(line, ctx, opts = {}) {
       add(r, 'upload', u.key, u.what);
     } catch (e) {
       errors.push({ key: u.key, code: 'failed', message: (e && e.message) || String(e) });
+    }
+  }
+  // a line with no print link and no uploaded print file: one of our designs bought from its own page
+  if (!files.length && !errors.length && !skipped.length) {
+    try {
+      const own = ownDesignOf(line, ctx);
+      if (own) add(await fetchOriginal(own.url, null, ctx), 'design', 'design file', '');
+    } catch (e) {
+      errors.push({ key: 'design file', code: 'failed', message: (e && e.message) || String(e) });
     }
   }
   if (originals === 'all' || (originals === 'missing' && !files.length && !errors.length)) {
@@ -160,6 +172,8 @@ export {
   safeEntryName,
   designFile,
   designPreview,
+  secondFile,
+  ownDesignOf,
   patchPad,
   printLinksOf,
   uploadedPrintFilesOf,

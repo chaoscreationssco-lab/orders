@@ -118,7 +118,7 @@ async function shirtFiles(handle, job, ctx, P) {
   const facts = await listing(handle, ctx);
   const page = new ShirtPage();
   // (a listing that can't be read: a link with a colour is a one colour design)
-  const mono = facts ? !!(facts.designMono && (facts.designMono.value === true || facts.designMono.value === 'true')) : !!(job && job.x);
+  const mono = facts ? !!(facts.designMono && (facts.designMono.value === true || facts.designMono.value === 'true')) : !!(job && (job.x || job.g));
   const ink = facts && facts.designInk && facts.designInk.value ? facts.designInk.value : '#FFFFFF';
   // the snippet's config: { handle, mono, pick, design, photo, ink }
   page.cfg = { handle: facts ? facts.handle : handle, mono, pick: mono, ink };
